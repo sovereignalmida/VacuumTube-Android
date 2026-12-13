@@ -4,6 +4,11 @@ All notable changes to the Android port. Each entry lists the APK that was produ
 because the APKs are signed with a debug key and are not reproducible byte-for-byte (the generation
 timestamp is embedded in the injected bundle).
 
+## 2.0.0-hardened.2
+
+* TV: the interface no longer ends up about 22% too large after sign-in (player controls and the top of the
+  home page were cut off).
+
 ## 2.0.0-hardened.1 (this fork)
 
 * Register the page-to-app bridge (it was never connected), without clipboard or arbitrary links.

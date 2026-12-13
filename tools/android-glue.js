@@ -23,6 +23,20 @@
     // On a TV the remote drives YouTube's own letter grid: no phone keyboard, no touch buttons.
     var isTv = !!(VT && typeof VT.isTv === 'function' && String(VT.isTv()) === 'true')
 
+    /* The WebView widens its layout viewport when anything overflows sideways (seen during sign-in:
+     * 960 -> 1175 CSS px). YouTube sizes itself from innerWidth, so the UI then stays ~22% too big
+     * and the player controls run off screen. Hiding the overflow plus minimum-scale=1 keeps the viewport at screen size; neither is enough
+     * on its own for an oversized element. */
+    if (isTv && isLeanbackPage) {
+        var lock = document.createElement('style')
+        lock.textContent = 'html,body{overflow:hidden!important}'
+        ;(document.head || document.documentElement).appendChild(lock)
+        var viewport = document.createElement('meta')
+        viewport.name = 'viewport'
+        viewport.content = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1'
+        ;(document.head || document.documentElement).appendChild(viewport)
+    }
+
     /* 0) error visibility -------------------------------------------------------------------
      * The ported module loader (preload/index.js:25-31) only catches *synchronous* failures, so an
      * async module that throws during init rejects silently. That is invisible on a phone, so page

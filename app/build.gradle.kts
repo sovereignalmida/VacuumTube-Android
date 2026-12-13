@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.sovereignalmida.vacuumtube"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2000000
-        versionName = "2.0.0-hardened.1"
+        versionCode = 2000002
+        versionName = "2.0.0-hardened.2"
     }
 
     buildTypes {
