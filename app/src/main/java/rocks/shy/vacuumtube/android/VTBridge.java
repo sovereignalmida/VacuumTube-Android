@@ -1,7 +1,5 @@
 package rocks.shy.vacuumtube.android;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -34,8 +32,19 @@ import java.util.UUID;
 public class VTBridge {
 
     static final String TAG = "VacuumTube";
-    static final String PROJECT_URL = "https://github.com/shy1132/VacuumTube";
-    static final String RELEASES_URL = "https://github.com/shy1132/VacuumTube/releases/latest";
+    private void openExternal(String url) {
+        if (url == null || !url.startsWith("https://github.com/")) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+        } catch (Exception err) {
+            Log.w(TAG, "VTBridge: cannot open " + url, err);
+        }
+    }
+
+    static final String PROJECT_URL = "https://github.com/sovereignalmida/VacuumTube-Android";
+    static final String RELEASES_URL = "https://github.com/sovereignalmida/VacuumTube-Android/releases/latest";
 
     private static final String STARBOARD_PREFS = "vacuumtube-ui";
     private static final String STARBOARD_KEY = "starboard_input";
@@ -184,6 +193,11 @@ public class VTBridge {
     }
 
     @JavascriptInterface
+    public String isTv() {
+        return activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK) ? "true" : "false";
+    }
+
+    @JavascriptInterface
     public String deviceModel() {
         return Build.MODEL;
     }
@@ -233,41 +247,6 @@ public class VTBridge {
     }
 
     @JavascriptInterface
-    public void openExternal(String url) {
-        if (url == null) return;
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity.startActivity(intent);
-        } catch (Exception err) {
-            Log.w(TAG, "VTBridge: cannot open " + url, err);
-        }
-    }
-
-    @JavascriptInterface
-    public void setClipboard(String text) {
-        try {
-            ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("VacuumTube", text == null ? "" : text));
-        } catch (Exception err) {
-            Log.w(TAG, "VTBridge: clipboard write failed", err);
-        }
-    }
-
-    @JavascriptInterface
-    public String getClipboard() {
-        try {
-            ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null && clipboard.hasPrimaryClip() && clipboard.getPrimaryClip() != null) {
-                ClipData.Item item = clipboard.getPrimaryClip().getItemAt(0);
-                return item.coerceToText(activity).toString();
-            }
-        } catch (Exception ignored) {
-        }
-        return "";
-    }
-
-    @JavascriptInterface
     public void exitApp() {
         // modules/fix-exit.js used window.close(); the glue maps that here.
         activity.runOnUiThread(activity::finish);
@@ -293,12 +272,11 @@ public class VTBridge {
 
     @JavascriptInterface
     public void dialStart() {
-        activity.getDial().start();
+        // LAN cast server removed in this build.
     }
 
     @JavascriptInterface
     public void dialStop() {
-        activity.getDial().stop();
     }
 
     // ------------------------------------------------------------------ page -> native plumbing

@@ -33,10 +33,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONObject;
-import org.json.JSONTokener;
 
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Hosts the ported VacuumTube experience: a WebView showing YouTube Leanback (the TV surface) with
@@ -48,13 +45,11 @@ public class MainActivity extends Activity {
     private static final String TAG = "VacuumTube";
     private static final String START_URL = "https://www.youtube.com/tv";
     private static final int MIC_REQUEST_CODE = 4001;
-    private static final long EXIT_BACK_WINDOW_MS = 2500L;
     /** Bumped when a port-level default changes and must be applied to existing installs. */
     private static final int ANDROID_CONFIG_VERSION = 3;
 
     private VTConfig config;
     private VTBridge bridge;
-    private VtDial dial;
     private WebView webView;
     private VTWebViewClient webViewClient;
     private FrameLayout root;
@@ -70,7 +65,6 @@ public class MainActivity extends Activity {
     private boolean imeBarVisible;
 
     private String pendingDeeplink;
-    private long lastBackAt;
     private String pendingMicCallbackId;
     private boolean updateStateSent;
 
@@ -108,7 +102,6 @@ public class MainActivity extends Activity {
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
 
         bridge = new VTBridge(this, config);
-        dial = new VtDial(this, config.get().optString("sponsorblock_uuid", java.util.UUID.randomUUID().toString()));
         pendingDeeplink = normalizeDeeplink(getIntent());
 
         buildInterface();
@@ -148,7 +141,7 @@ public class MainActivity extends Activity {
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
-        WebView.setWebContentsDebuggingEnabled(true);
+        WebView.setWebContentsDebuggingEnabled(false);
         configureWebView(webView);
         webHost.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -164,43 +157,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         createImeSink();
-        createNativeSettingsButton();
 
         setContentView(root);
         webView.requestFocus();
-    }
-
-    /**
-     * A small native entry point for the settings. The page-side buttons live inside the WebView, so
-     * they can be affected by anything the page does (z-index, touch capture, a module that failed to
-     * initialise); this one is an ordinary Android view and always receives the tap. Tap = open
-     * settings, long-press = show the page diagnostics.
-     */
-    private void createNativeSettingsButton() {
-        TextView button = new TextView(this);
-        button.setText("VT");
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(12f);
-        button.setGravity(Gravity.CENTER);
-        button.setBackgroundColor(Color.parseColor("#99202020"));
-        button.setAlpha(0.5f);
-
-        int size = dp(36);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
-        params.setMargins(dp(6), dp(6), 0, 0);
-
-        button.setOnClickListener(view ->
-                bridge.postScript("window.__vtToggleSettings && window.__vtToggleSettings()"));
-        button.setOnLongClickListener(view -> {
-            bridge.postScript("window.__vtShowDiagnostics ? window.__vtShowDiagnostics() : null");
-            return true;
-        });
-
-        root.addView(button, params);
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void configureWebView(WebView view) {
@@ -227,6 +186,8 @@ public class MainActivity extends Activity {
         view.setWebViewClient(webViewClient);
         view.setWebChromeClient(new ChromeClient());
         bridge.attachWebView(view);
+        // Exposed to every frame: keep VTBridge small, with nothing that reads device data.
+        view.addJavascriptInterface(bridge, "VacuumTube");
     }
 
     @Override
@@ -258,7 +219,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (dial != null) dial.stop();
         if (webView != null) {
             webView.setWebChromeClient(null);
             webView.destroy();
@@ -489,19 +449,14 @@ public class MainActivity extends Activity {
             return;
         }
 
-        long now = System.currentTimeMillis();
-        if ((now - lastBackAt) < EXIT_BACK_WINDOW_MS) {
+        // Page never loaded: let Back leave the app.
+        if (statusView != null && statusView.getVisibility() == View.VISIBLE) {
             finish();
             return;
         }
-        lastBackAt = now;
 
+        // The TV page handles Back and calls exitApp() itself from its exit dialog.
         bridge.postScript("if(window.__vtStarboardKey){window.__vtStarboardKey(32769,'keydown');window.__vtStarboardKey(32769,'keyup');}");
-
-        // The SPA keeps its own history, so only hint at exiting when there is nowhere left to go.
-        if (webView == null || !webView.canGoBack()) {
-            Toast.makeText(this, R.string.back_again_to_exit, Toast.LENGTH_SHORT).show();
-        }
     }
 
     // ------------------------------------------------------------------ hooks used by the client / bridge
@@ -517,10 +472,6 @@ public class MainActivity extends Activity {
 
     String bridgeDeviceName() {
         return bridge.deviceName();
-    }
-
-    VtDial getDial() {
-        return dial;
     }
 
     String getPendingDeeplink() {
@@ -596,51 +547,6 @@ public class MainActivity extends Activity {
         if (pendingMicCallbackId != null) {
             bridge.resolve(pendingMicCallbackId, granted ? "granted" : "denied");
             pendingMicCallbackId = null;
-        }
-    }
-
-    // ------------------------------------------------------------------ DIAL dispatch
-
-    /**
-     * Called on a DIAL HTTP worker thread; blocks until the page answers (or 4 s), because the
-     * original in-page server answered synchronously from Leanback's registered handlers.
-     */
-    String dispatchDial(String appName, String method, String path, String body, String host) {
-        final CountDownLatch latch = new CountDownLatch(1);
-        final String[] result = new String[1];
-
-        runOnUiThread(() -> {
-            if (webView == null) {
-                latch.countDown();
-                return;
-            }
-            String script = "window.__vtDialDispatch ? window.__vtDialDispatch("
-                    + JSONObject.quote(appName) + "," + JSONObject.quote(method) + ","
-                    + JSONObject.quote(path) + "," + JSONObject.quote(body == null ? "" : body) + ","
-                    + JSONObject.quote(host == null ? "" : host) + ") : null";
-            webView.evaluateJavascript(script, value -> {
-                result[0] = unwrapJsString(value);
-                latch.countDown();
-            });
-        });
-
-        try {
-            if (!latch.await(4, TimeUnit.SECONDS)) return null;
-        } catch (InterruptedException err) {
-            Thread.currentThread().interrupt();
-            return null;
-        }
-        return result[0];
-    }
-
-    /** evaluateJavascript returns a JSON-encoded value; our page returns a JSON string. */
-    private static String unwrapJsString(String raw) {
-        if (raw == null || "null".equals(raw)) return null;
-        try {
-            Object value = new JSONTokener(raw).nextValue();
-            return value instanceof String ? (String) value : String.valueOf(value);
-        } catch (Exception err) {
-            return raw;
         }
     }
 
@@ -744,13 +650,13 @@ public class MainActivity extends Activity {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView ignored, android.webkit.WebResourceRequest request) {
                     final String target = request.getUrl() == null ? null : request.getUrl().toString();
-                    if (target != null) runOnUiThread(() -> webView.loadUrl(target));
+                    if (target != null && VTWebViewClient.isAllowedUrl(Uri.parse(target))) runOnUiThread(() -> webView.loadUrl(target));
                     return true;
                 }
 
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView ignored, String url) {
-                    if (url != null) runOnUiThread(() -> webView.loadUrl(url));
+                    if (url != null && VTWebViewClient.isAllowedUrl(Uri.parse(url))) runOnUiThread(() -> webView.loadUrl(url));
                     return true;
                 }
             });

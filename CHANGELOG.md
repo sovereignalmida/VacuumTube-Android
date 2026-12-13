@@ -4,6 +4,14 @@ All notable changes to the Android port. Each entry lists the APK that was produ
 because the APKs are signed with a debug key and are not reproducible byte-for-byte (the generation
 timestamp is embedded in the injected bundle).
 
+## 2.0.0-hardened.1 (this fork)
+
+* Register the page-to-app bridge (it was never connected), without clipboard or arbitrary links.
+* Turn off WebView remote debugging and app backups; remove the LAN cast server and microphone permission.
+* Allow only https on YouTube/Google, matched on whole domain labels.
+* TV: Back goes to the page; no touch buttons, phone keyboard, full-bleed or video cropping.
+* New app id, English fallback strings, Linux build script, upstream CI workflow removed.
+
 ## 2.0.0-android (build 6)
 
 Device-driven hardening of the settings entry points, after a report that tapping them did nothing.

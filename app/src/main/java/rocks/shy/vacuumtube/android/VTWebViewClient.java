@@ -300,26 +300,17 @@ public class VTWebViewClient extends WebViewClient {
 
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        Uri uri = request.getUrl();
-        if (uri == null) return false;
-        String scheme = uri.getScheme();
-        String host = uri.getHost();
-        if (scheme == null) return false;
-        if (scheme.equals("http") || scheme.equals("https")) {
-            if (host != null && (host.endsWith("youtube.com") || host.endsWith("youtu.be") || host.endsWith("google.com")
-                    || host.endsWith("googleapis.com") || host.endsWith("gstatic.com") || host.endsWith("ggpht.com")
-                    || host.endsWith("ytimg.com") || host.endsWith("googlevideo.com") || host.endsWith("googleusercontent.com"))) {
-                return false; // keep the TV surface inside the WebView, as VacuumTube does
-            }
-            bridge.openExternal(uri.toString());
-            return true;
+        return !isAllowedUrl(request.getUrl()); // true = blocked
+    }
+
+    /** https on YouTube/Google only, matched on whole domain labels. */
+    static boolean isAllowedUrl(Uri uri) {
+        if (uri == null || !"https".equals(uri.getScheme()) || uri.getHost() == null) return false;
+        String host = uri.getHost().toLowerCase(Locale.US);
+        for (String domain : new String[]{"youtube.com", "youtu.be", "google.com"}) {
+            if (host.equals(domain) || host.endsWith("." + domain)) return true;
         }
-        try {
-            activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, uri));
-        } catch (Exception err) {
-            Log.w(TAG, "cannot handle " + uri, err);
-        }
-        return true;
+        return false;
     }
 
     @Override

@@ -20,6 +20,9 @@
     var VT = __VT__.native
     var isLeanbackPage = location.host === 'www.youtube.com' && location.pathname === '/tv'
 
+    // On a TV the remote drives YouTube's own letter grid: no phone keyboard, no touch buttons.
+    var isTv = !!(VT && typeof VT.isTv === 'function' && String(VT.isTv()) === 'true')
+
     /* 0) error visibility -------------------------------------------------------------------
      * The ported module loader (preload/index.js:25-31) only catches *synchronous* failures, so an
      * async module that throws during init rejects silently. That is invisible on a phone, so page
@@ -131,7 +134,7 @@
     }
 
     function fullBleedEnabled() {
-        if (!VT) return false
+        if (!VT || isTv) return false // a TV is already 16:9; the overrides clip the home page
         try {
             return currentConfig().android_full_bleed !== false
         } catch (err) {
@@ -194,6 +197,7 @@
     ].join('\n')
 
     function videoFillEnabled() {
+        if (isTv) return false // cover-cropping would cut wide videos on a TV
         try {
             return currentConfig().android_video_fill !== false
         } catch (err) {
@@ -570,7 +574,7 @@
         // becomes ready say so once, rather than leaving the settings taps dead and silent.
         setTimeout(function () {
             if (overlayReady() || fallbackOpen) return
-            if (VT && VT.toast) VT.toast('Settings overlay não iniciou — toque no botão VT para o painel alternativo')
+            if (VT && VT.toast) VT.toast('Settings overlay did not start; a fallback panel is available')
             try {
                 if (VT && VT.log) VT.log('overlay', window.__vtDiagnostics())
             } catch (err) { /* ignore */ }
@@ -596,7 +600,7 @@
 
         // Leanback can focus a visible field programmatically; follow that with the system keyboard.
         document.addEventListener('focusin', function (event) {
-            if (imeActive) return
+            if (isTv || imeActive) return
             if (event.target !== findVisibleEditable()) return
             window.__vtOpenIme()
         }, true)
@@ -604,7 +608,7 @@
         // The search screen only draws a letter grid, so it is detected and the keyboard is raised
         // once per appearance (and not again after the user dismissed it with BACK).
         setInterval(function () {
-            if (imeActive || imeDismissed) return
+            if (isTv || imeActive || imeDismissed) return
             var hash = location.hash || ''
             var looksLikeSearch = /search|pesquis/i.test(hash) ||
                 !!document.querySelector('input[type="search"], ytlr-search-box-renderer, ytlr-search-renderer')
@@ -705,25 +709,25 @@
     var FALLBACK_ID = 'vt-android-fallback-settings'
     var fallbackOpen = false
     var fallbackRows = [
-        { key: 'adblock', label: 'Bloquear anúncios (Ad block)' },
+        { key: 'adblock', label: 'Ad block' },
         { key: 'sponsorblock', label: 'SponsorBlock' },
-        { key: 'dearrow', label: 'DeArrow (títulos/miniaturas)' },
-        { key: 'dislikes', label: 'Mostrar deslikes (RYD)' },
-        { key: 'hide_shorts', label: 'Ocultar Shorts' },
-        { key: 'block_continue_watching', label: 'Bloquear "Continue assistindo"' },
-        { key: 'remove_super_resolution', label: 'Remover "Super resolution"' },
-        { key: 'h264ify', label: 'Forçar H.264 (codecs)' },
-        { key: 'unlock_resolution', label: 'Liberar resolução' },
-        { key: 'low_memory_mode', label: 'Modo de baixa memória' },
-        { key: 'fullscreen', label: 'Tela cheia (imersivo)' },
-        { key: 'touch_overlay', label: 'Controles de toque' },
-        { key: 'controller_support', label: 'Suporte a controle' },
-        { key: 'device_discoverability', label: 'Descoberta (DIAL / cast)' },
-        { key: 'features_enabled', label: 'Recursos experimentais' },
-        { key: 'remaining_time_feature', label: 'Tempo restante' },
-        { key: 'android_full_bleed', label: 'Ocupar a tela inteira (sem bordas)' },
-        { key: 'android_video_fill', label: 'Vídeo preenchendo a tela (corte)' },
-        { key: 'android_reload_on_feed_change', label: 'Recarregar ao mudar opções de feed' }
+        { key: 'dearrow', label: 'DeArrow (titles/thumbnails)' },
+        { key: 'dislikes', label: 'Show dislikes (RYD)' },
+        { key: 'hide_shorts', label: 'Hide Shorts' },
+        { key: 'block_continue_watching', label: 'Block "Continue watching"' },
+        { key: 'remove_super_resolution', label: 'Remove "Super resolution"' },
+        { key: 'h264ify', label: 'Force H.264 (codecs)' },
+        { key: 'unlock_resolution', label: 'Unlock resolution' },
+        { key: 'low_memory_mode', label: 'Low memory mode' },
+        { key: 'fullscreen', label: 'Fullscreen (immersive)' },
+        { key: 'touch_overlay', label: 'Touch controls' },
+        { key: 'controller_support', label: 'Controller support' },
+        { key: 'device_discoverability', label: 'Discoverability (cast removed in this build)' },
+        { key: 'features_enabled', label: 'Experimental features' },
+        { key: 'remaining_time_feature', label: 'Remaining time' },
+        { key: 'android_full_bleed', label: 'Fill screen, no borders (phones)' },
+        { key: 'android_video_fill', label: 'Crop video to fill (phones)' },
+        { key: 'android_reload_on_feed_change', label: 'Reload when feed options change' }
     ]
 
     function writeConfig(key, value) {
@@ -759,11 +763,11 @@
             + 'border-radius:14px;padding:18px 22px;box-shadow:0 10px 44px rgba(0,0,0,.65)'
 
         var title = document.createElement('div')
-        title.textContent = 'Configurações do VacuumTube'
+        title.textContent = 'VacuumTube settings'
         title.style.cssText = 'font-size:22px;font-weight:700'
 
         var hint = document.createElement('div')
-        hint.textContent = 'Painel alternativo — o overlay original não iniciou nesta tela. Toque para ligar/desligar.'
+        hint.textContent = 'Fallback panel: the normal overlay did not start. Select an item to toggle it.'
         hint.style.cssText = 'font-size:14px;opacity:.72;margin:6px 0 14px'
 
         card.appendChild(title)
@@ -803,7 +807,7 @@
         })
 
         var close = document.createElement('div')
-        close.textContent = 'Fechar'
+        close.textContent = 'Close'
         close.style.cssText = 'margin-top:18px;padding:13px 20px;background:#3d4046;border-radius:10px;'
             + 'text-align:center;font-weight:700;font-size:17px'
         close.addEventListener('click', closeFallbackSettings)
@@ -897,7 +901,7 @@
 
     function activateOverlayRow() {
         var opened = window.__vtOpenSettings()
-        if (VT && VT.toast) VT.toast(opened ? 'VacuumTube' : 'Configurações do VacuumTube ainda carregando…')
+        if (VT && VT.toast) VT.toast(opened ? 'VacuumTube' : 'VacuumTube settings are still loading…')
     }
 
     /** Runtime diagnostics, shown by long-pressing the ABC button, so device issues are reportable. */
@@ -955,7 +959,7 @@
 
     function scheduleReload(changed) {
         if (reloadTimer) clearTimeout(reloadTimer)
-        if (VT && VT.toast) VT.toast('Aplicando ' + changed.join(', ') + ' — recarregando…')
+        if (VT && VT.toast) VT.toast('Applying ' + changed.join(', ') + ', reloading…')
         reloadTimer = setTimeout(function () {
             reloadTimer = null
             try {
@@ -1092,7 +1096,7 @@
         cornerButton('vt-android-keyboard-button', 'ABC', '11vh', 'Type with the Android keyboard',
             function () {
                 var result = window.__vtOpenIme()
-                if (result === 'none' && VT && VT.toast) VT.toast('Nenhum campo de texto nesta tela')
+                if (result === 'none' && VT && VT.toast) VT.toast('No text field on this screen')
             },
             function () {
                 // long-press: report what the page currently sees (used to debug device reports)
@@ -1100,7 +1104,7 @@
             })
     }
 
-    if (isLeanbackPage) {
+    if (isLeanbackPage && !isTv) {
         if (document.body) installButtons()
         else document.addEventListener('DOMContentLoaded', installButtons, { once: true })
         window.addEventListener('load', installButtons, { once: true })
